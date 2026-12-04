@@ -92,6 +92,10 @@ if _site_url_env is not None:
 else:
     SITE_URL = "https://" + CONFIG["domain"] if CONFIG["domain"] != "your.domain" else ""
 
+# Cloudflare 的机器人防护会拦截 Python-urllib 的默认 User-Agent（直接 403），
+# 自探测必须带上可识别的 UA，否则每天都会被误判成「未响应」。
+PROBE_UA = "tick-probe/1.0 (+https://" + CONFIG["domain"] + ")"
+
 CF_QUERY = """query DailyTraffic($zoneTag: String!, $since: String!, $until: String!) {
   viewer {
     zones(filter: {zoneTag: $zoneTag}) {
@@ -260,8 +264,9 @@ def probe_site():
     best = None
     for _ in range(3):
         try:
+            req = urllib.request.Request(SITE_URL, headers={"User-Agent": PROBE_UA})
             start = time.perf_counter()
-            with urllib.request.urlopen(SITE_URL, timeout=10) as resp:
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 resp.read(1)
             cost = int((time.perf_counter() - start) * 1000)
             if best is None or cost < best:

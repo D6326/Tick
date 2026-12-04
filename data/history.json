@@ -3,9 +3,9 @@
   "days": [
     {
       "date": "2026-12-04",
-      "ok": false,
-      "latency_ms": 0,
-      "probed": false,
+      "ok": true,
+      "latency_ms": 942,
+      "probed": true,
       "src": "probe"
     }
   ],
@@ -18,5 +18,5 @@
     "description": "一天一格，从上线那天起。数据由脚本采集，页面不手写任何内容。",
     "language": "zh-CN"
   },
-  "updated_at": "2026-12-04T13:22:32+08:00"
+  "updated_at": "2026-12-04T13:23:34+08:00"
 }
