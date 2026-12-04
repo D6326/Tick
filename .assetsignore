@@ -1,0 +1,10 @@
+# 只把真正要对外的文件发布成静态资源，源码和配置不公开
+.git
+.gitignore
+.gitattributes
+.assetsignore
+.env.example
+wrangler.jsonc
+collect.py
+ai_note.js
+site.config.json
