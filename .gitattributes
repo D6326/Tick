@@ -1,0 +1,2 @@
+# 仓库内统一用 LF，避免 Windows 的 CRLF 让 Linux 上的 python3 / _headers 出错
+* text=auto eol=lf
