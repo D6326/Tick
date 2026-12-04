@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""每天采集一条真实记录，生成全部静态产物，供 Cloudflare Pages 部署。
+"""每天采集一条真实记录，生成全部静态产物，供 Cloudflare Workers / Pages 静态托管部署。
 
 原则：绝不编造数字。拿不到的数据就留空或标记 missing，页面会如实呈现。
 
@@ -395,7 +395,7 @@ def backfill(store, today):
 
 
 def publish():
-    """采集完成后提交并推送，Cloudflare Pages 会自动重新部署。"""
+    """采集完成后提交并推送，Cloudflare 会自动重新部署。"""
     if not (ROOT / ".git").exists():
         print("跳过 publish：当前目录还不是 git 仓库（先 git init 并绑定 remote）")
         return
@@ -413,7 +413,7 @@ def publish():
     for attempt in range(3):
         push = git("push")
         if push.returncode == 0:
-            print("已推送，Cloudflare Pages 将自动部署")
+            print("已推送，Cloudflare 将自动重新部署")
             return
         if attempt < 2:
             wait = 2 ** (attempt + 1)
