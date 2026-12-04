@@ -261,7 +261,7 @@ def probe_site():
     for _ in range(3):
         try:
             start = time.perf_counter()
-            with urllib.request.urlopen(SITE_URL, timeout=5) as resp:
+            with urllib.request.urlopen(SITE_URL, timeout=10) as resp:
                 resp.read(1)
             cost = int((time.perf_counter() - start) * 1000)
             if best is None or cost < best:
