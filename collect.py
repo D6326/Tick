@@ -406,6 +406,21 @@ def publish():
             encoding="utf-8", errors="replace",
         )
 
+    # 先拉取远端再提交：本地一旦落后，push 会被直接拒绝，站点就停止更新了。
+    # --autostash 是必须的，此刻 data/ 里已经是本次采集的未提交改动。
+    for attempt in range(3):
+        pull = git("pull", "--rebase", "--autostash")
+        if pull.returncode == 0:
+            break
+        if attempt < 2:
+            time.sleep(2 ** (attempt + 1))
+    else:
+        git("rebase", "--abort")  # 冲突时别把半截 rebase 状态提交上去
+        lines = pull.stderr.strip().splitlines()
+        print("拉取远端失败，已放弃本次推送：" + (lines[-1] if lines else "未知错误"))
+        print("本地数据已保存，下次运行会一并推送，不会丢记录")
+        return
+
     git("add", "-A")
     commit = git("commit", "-m", "daily: " + date.today().isoformat())
     print("已提交本次数据" if commit.returncode == 0 else "没有新变更，跳过提交")
