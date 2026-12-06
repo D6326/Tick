@@ -1,9 +1,9 @@
 {
   "domain": "nivox.qzz.io",
-  "generated_at": "2026-12-06T00:00:04+08:00",
-  "date": "2026-12-06",
+  "generated_at": "2026-12-07T00:00:05+08:00",
+  "date": "2026-12-07",
   "ok": true,
-  "latency_ms": 708,
+  "latency_ms": 690,
   "probed": true,
   "src": "probe"
 }
