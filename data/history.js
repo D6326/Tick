@@ -168,6 +168,13 @@ window.SITE_DATA = {
       "latency_ms": 699,
       "probed": true,
       "src": "probe"
+    },
+    {
+      "date": "2026-12-28",
+      "ok": true,
+      "probed": true,
+      "latency_ms": 650,
+      "src": "probe"
     }
   ],
   "mode": "live",
@@ -179,5 +186,5 @@ window.SITE_DATA = {
     "description": "一天一格，从上线那天起。数据由脚本采集，页面不手写任何内容。",
     "language": "zh-CN"
   },
-  "updated_at": "2026-12-27T00:00:06+08:00"
+  "updated_at": "2026-12-28T05:00:04+08:00"
 };
