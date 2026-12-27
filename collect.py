@@ -8,6 +8,19 @@
   - Cloudflare Analytics（可选增强）：请求数与来源地区，需要 CF_API_TOKEN + CF_ZONE_ID
   - 今日一句（可选）：调用 ai_note.js 把当天数据写成一句观察，需要 DASHSCOPE_API_KEY
 
+日期与时区：
+  业务日期一律用 Asia/Shanghai（biz_today()），不受服务器本地时区影响。
+  探测日期和流量统计日期天然不同：探测写「今天」，Cloudflare 流量只取「已经完整结束的日子」。
+  每条记录里的 requests / sources 永远属于该记录自己的 date，不会错位。
+
+字段语义（前端按此理解，不要改）：
+  ok          本次探测是否可达
+  probed      本次是否取得有效延迟测量
+  latency_ms  有效测量值；没有有效测量时为 null，绝不沿用历史值，也绝不写 0
+  missing     脚本当天没跑（没有任何探测数据），与「探测失败」是两回事
+  requests    该日期的 Cloudflare 请求数；没有就整个字段不写
+  sources     该日期的来源地区分布；没有就整个字段不写
+
 产物：
   data/history.json / history.js   全量历史（后者让页面双击打开也能读）
   api/today.json                   今日记录
@@ -19,12 +32,14 @@
   python collect.py --reset        清空历史，从今天真实开始（上线时用）
   python collect.py --publish      采集后自动 git commit + push
   python collect.py --no-ai        临时跳过今日一句
+  python collect.py --traffic-days 30   额外补采最近 30 天的 Cloudflare 流量（只补流量，不动探测）
   python collect.py --seed 128     生成演示历史，仅用于本地预览界面
 
 仓库：https://github.com/D6326/Tick
 服务器 cron（国内机器只做出站，不做网站源站）：
   git clone https://github.com/D6326/Tick.git /srv/tick
-  0 0 * * * cd /srv/tick && python3 collect.py --publish >> /var/log/collect.log 2>&1
+  0 5 * * * cd /srv/tick && python3 collect.py --publish >> /var/log/collect.log 2>&1
+  （建议放在凌晨 5 点而不是 0 点：0 点时 Cloudflare 前一天的统计往往还没结算完）
 """
 
 import argparse
@@ -35,10 +50,27 @@ import random
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
+
+try:
+    from zoneinfo import ZoneInfo
+
+    BIZ_TZ = ZoneInfo("Asia/Shanghai")
+except Exception:  # 缺 tzdata（常见于 Windows）时退回固定偏移；上海自 1991 年起无夏令时，等价
+    BIZ_TZ = timezone(timedelta(hours=8), "Asia/Shanghai")
+
+
+def biz_now():
+    """业务时间一律用 Asia/Shanghai，不受服务器本地时区影响。"""
+    return datetime.now(BIZ_TZ)
+
+
+def biz_today():
+    return biz_now().date()
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
@@ -96,10 +128,10 @@ else:
 # 自探测必须带上可识别的 UA，否则每天都会被误判成「未响应」。
 PROBE_UA = "tick-probe/1.0 (+https://" + CONFIG["domain"] + ")"
 
-CF_QUERY = """query DailyTraffic($zoneTag: String!, $since: String!, $until: String!) {
+CF_QUERY = """query DailyTraffic($zoneTag: String!, $since: String!, $until: String!, $limit: Int!) {
   viewer {
     zones(filter: {zoneTag: $zoneTag}) {
-      httpRequests1dGroups(filter: {date_geq: $since, date_lt: $until}, limit: 3, orderBy: [date_ASC]) {
+      httpRequests1dGroups(filter: {date_geq: $since, date_lt: $until}, limit: $limit, orderBy: [date_ASC]) {
         dimensions { date }
         sum { requests countryMap { clientCountryName requests } }
       }
@@ -107,7 +139,9 @@ CF_QUERY = """query DailyTraffic($zoneTag: String!, $since: String!, $until: Str
   }
 }"""
 
-KNOWN_REGIONS = ("CN", "US", "SG", "DE", "JP")
+# 来源地区按真实国家代码原样保留，不折叠成 OTHER：
+# 折叠会丢掉「新出现了哪个地区」这个信息，而它正是长期观察里值得记录的变化。
+MAX_SOURCES_PER_DAY = 60
 
 
 def ensure_meta(store):
@@ -120,12 +154,12 @@ def ensure_meta(store):
 def load():
     if JSON_PATH.exists():
         return json.loads(JSON_PATH.read_text(encoding="utf-8"))
-    return {"since": date.today().isoformat(), "days": []}
+    return {"since": biz_today().isoformat(), "days": []}
 
 
 def save(store):
     ensure_meta(store)
-    store["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    store["updated_at"] = biz_now().isoformat(timespec="seconds")
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     text = json.dumps(store, ensure_ascii=False, indent=2)
     JSON_PATH.write_text(text + "\n", encoding="utf-8")
@@ -141,7 +175,7 @@ def day_label(d):
     else:
         if d.get("ok") is False:
             parts.append("未响应")
-        elif d.get("latency_ms"):
+        elif d.get("probed") and d.get("latency_ms") is not None:
             parts.append(f"{d['latency_ms']} ms")
         if d.get("requests") is not None:
             parts.append(f"{d['requests']} 次请求")
@@ -215,53 +249,89 @@ def cf_post(body):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def fetch_cloudflare_day(day):
-    """可选增强：取当天请求数与来源地区。任何异常返回 None，主流程不受影响。"""
-    if not (CF_TOKEN and CF_ZONE):
-        return None
+def cf_configured():
+    return bool(CF_TOKEN and CF_ZONE)
+
+
+def fetch_cloudflare_range(since, until):
+    """可选增强：取 [since, until) 区间内每一天的请求数与来源地区。
+
+    只应该传入已经完整结束的日期；当天或未结算完的统计不要当完整日用。
+    返回 { "YYYY-MM-DD": {"requests": int, "sources": {...}}, ... }。
+    任何异常都返回空字典，主流程不受影响。
+    """
+    if not cf_configured():
+        return {}
+    span = (until - since).days
+    if span <= 0:
+        return {}
     variables = {
         "zoneTag": CF_ZONE,
-        "since": day.isoformat(),
-        "until": (day + timedelta(days=1)).isoformat(),
+        "since": since.isoformat(),
+        "until": until.isoformat(),
+        "limit": max(span, 1) + 2,
     }
     for attempt in range(3):
         try:
             data = cf_post({"query": CF_QUERY, "variables": variables})
             if data.get("errors"):
                 raise RuntimeError(str(data["errors"])[:200])
-            groups = data["data"]["viewer"]["zones"][0]["httpRequests1dGroups"]
-            group = next(
-                (g for g in groups if str(g["dimensions"]["date"])[:10] == day.isoformat()),
-                None,
-            )
-            if not group:
-                return None
-            total = int(group["sum"].get("requests") or 0)
-            sources = {}
-            for row in group["sum"].get("countryMap") or []:
-                code = (row.get("clientCountryName") or "OTHER").upper()
-                key = code if code in KNOWN_REGIONS else "OTHER"
-                sources[key] = sources.get(key, 0) + int(row.get("requests") or 0)
-            if not sources:
-                sources = {"OTHER": total}
-            return {"requests": total, "sources": sources}
-        except Exception as err:
+            zones = (data.get("data") or {}).get("viewer", {}).get("zones") or []
+            if not zones:
+                raise RuntimeError("Zone ID 查不到对应域名，请核对 CF_ZONE_ID")
+            groups = zones[0].get("httpRequests1dGroups") or []
+            out = {}
+            for group in groups:
+                day = str(group["dimensions"]["date"])[:10]
+                total = int((group.get("sum") or {}).get("requests") or 0)
+                sources = {}
+                for row in (group.get("sum") or {}).get("countryMap") or []:
+                    code = (row.get("clientCountryName") or "OTHER").upper()
+                    sources[code] = sources.get(code, 0) + int(row.get("requests") or 0)
+                if sources:
+                    # 极端情况下国家数过多时按请求量截断，避免单日数据体积失控
+                    if len(sources) > MAX_SOURCES_PER_DAY:
+                        top = sorted(sources.items(), key=lambda kv: -kv[1])[:MAX_SOURCES_PER_DAY]
+                        rest = sum(v for _, v in sorted(sources.items(), key=lambda kv: -kv[1])[MAX_SOURCES_PER_DAY:])
+                        sources = dict(top)
+                        if rest:
+                            sources["OTHER"] = sources.get("OTHER", 0) + rest
+                else:
+                    # countryMap 为空但有请求数：如实记总数，地区留空，不凭空编一个地区
+                    sources = {}
+                out[day] = {"requests": total, "sources": sources}
+            return out
+        except urllib.error.HTTPError as err:
+            detail = ""
+            try:
+                detail = err.read().decode("utf-8", "replace")[:200]
+            except Exception:
+                pass
+            message = f"HTTP {err.code} {detail}".strip()
+            if err.code in (401, 403):
+                message += "（Token 无效或缺少 Analytics 读取权限）"
             if attempt == 2:
-                print(f"Cloudflare 统计获取失败（本次跳过，不影响记录）：{err}")
+                print(f"Cloudflare 统计获取失败（本次跳过，不影响探测记录）：{message}")
             else:
                 time.sleep(2 ** attempt)
-    return None
+        except Exception as err:
+            if attempt == 2:
+                print(f"Cloudflare 统计获取失败（本次跳过，不影响探测记录）：{err}")
+            else:
+                time.sleep(2 ** attempt)
+    return {}
 
 
 def probe_site():
-    """自探测：请求站点首页，记录是否可达与响应延迟。
+    """自探测：请求站点首页，返回 (延迟或 None, 是否可达, 失败原因或 None)。
 
     探 3 次取最快的一次；全部失败视为当天未响应（ok=False），
     但仍写入一条记录，时间序列不会出现空洞。
     """
     if not SITE_URL:
-        return None, False
+        return None, False, "未配置站点地址"
     best = None
+    last_error = None
     for _ in range(3):
         try:
             req = urllib.request.Request(SITE_URL, headers={"User-Agent": PROBE_UA})
@@ -271,34 +341,62 @@ def probe_site():
             cost = int((time.perf_counter() - start) * 1000)
             if best is None or cost < best:
                 best = cost
-        except Exception:
-            pass
-    return best, best is not None
+            last_error = None
+        except Exception as err:
+            last_error = f"{type(err).__name__}: {err}"[:160]
+    return best, best is not None, (None if best is not None else last_error)
 
 
-def collect_today(day, previous=None):
-    """采集今天的真实数据。拿不到的字段一律不写，绝不用演示值顶替。"""
-    latency, ok = probe_site()
+def collect_probe(day):
+    """只做自探测，产出今天这条记录的骨架。
+
+    延迟拿不到就写 null，绝不沿用历史值，也不写 0 ——
+    否则前端会把「没测到」当成「测到 0 毫秒」。
+    """
+    latency, ok, error = probe_site()
     record = {
         "date": day.isoformat(),
         "ok": ok,
-        "latency_ms": latency if latency is not None else (previous or {}).get("latency_ms", 0),
         "probed": latency is not None,
+        "latency_ms": latency,  # None 会写成 JSON null
+        "src": "probe",
     }
-    cf = fetch_cloudflare_day(day)
-    if cf:
-        record["requests"] = cf["requests"]
-        record["sources"] = cf["sources"]
-        record["src"] = "cloudflare"
-    else:
-        record["src"] = "probe"
+    if error:
+        record["probe_error"] = error
     return record
 
 
-def make_note(record, total_days):
+def apply_traffic(store, traffic):
+    """把 Cloudflare 流量写回对应日期的记录。
+
+    流量只补进已有记录里日期匹配的那一条；没有记录的日子不凭空造探测数据，
+    而是补一条只有流量的记录并标 missing=True（脚本当天没跑，但流量是真实的）。
+    """
+    if not traffic:
+        return 0
+    by_date = {d["date"]: d for d in store["days"]}
+    updated = 0
+    for day, data in sorted(traffic.items()):
+        rec = by_date.get(day)
+        if rec is None:
+            rec = {"date": day, "missing": True}
+            store["days"].append(rec)
+            by_date[day] = rec
+        rec["requests"] = data["requests"]
+        if data["sources"]:
+            rec["sources"] = data["sources"]
+        else:
+            rec.pop("sources", None)
+        rec["src"] = "cloudflare"
+        updated += 1
+    store["days"].sort(key=lambda d: d["date"])
+    return updated
+
+
+def make_note(record, total_days, recent=None):
     """可选步骤：调用 ai_note.js 把当天数据写成一句观察。
 
-    只发当天这几个非敏感统计数字；缺 key / 缺 node / 超时 / 失败一律返回 None，
+    只发这几个非敏感统计数字；缺 key / 缺 node / 超时 / 失败一律返回 None，
     主流程照常写库，绝不因为 AI 挂掉而丢掉一天的数据。
     """
     if not os.getenv("DASHSCOPE_API_KEY"):
@@ -310,10 +408,12 @@ def make_note(record, total_days):
 
     payload = {
         k: record[k]
-        for k in ("date", "ok", "latency_ms", "requests", "sources")
-        if k in record
+        for k in ("date", "ok", "probed", "latency_ms", "requests", "sources")
+        if k in record and record[k] is not None
     }
     payload["days_recorded"] = total_days
+    if recent:
+        payload["recent"] = recent
     try:
         proc = subprocess.run(
             [node, str(AI_SCRIPT)],
@@ -372,7 +472,7 @@ def demo_day(day, index):
 
 
 def seed(count):
-    today = date.today()
+    today = biz_today()
     first = today - timedelta(days=count - 1)
     days = [demo_day(first + timedelta(days=i), i) for i in range(count)]
     save({"since": first.isoformat(), "days": days, "mode": "demo"})
@@ -380,7 +480,10 @@ def seed(count):
 
 
 def backfill(store, today):
-    """断档标记：脚本没跑或 push 失败的日子记为 missing，绝不编造数据。"""
+    """断档标记：脚本没跑或 push 失败的日子记为 missing，绝不编造数据。
+
+    已经存在记录的日子不动（哪怕它只有流量没有探测）。
+    """
     existing = {d["date"] for d in store["days"]}
     start = date.fromisoformat(store["since"])
     marked = 0
@@ -422,7 +525,7 @@ def publish():
         return
 
     git("add", "-A")
-    commit = git("commit", "-m", "daily: " + date.today().isoformat())
+    commit = git("commit", "-m", "daily: " + biz_today().isoformat())
     print("已提交本次数据" if commit.returncode == 0 else "没有新变更，跳过提交")
     # 国内机器 push 境外仓库偶发超时，重试 3 次；即使全失败，本地数据也已保存
     for attempt in range(3):
@@ -445,39 +548,65 @@ def run():
     parser.add_argument("--no-ai", action="store_true", help="跳过今日一句的 AI 步骤")
     parser.add_argument("--publish", action="store_true", help="采集后自动 git commit + push")
     parser.add_argument("--reset", action="store_true", help="清空历史，从今天真实开始")
+    parser.add_argument(
+        "--traffic-days", type=int, default=2,
+        help="补采最近 N 个已结束日期的 Cloudflare 流量（默认 2，即昨天和前天）",
+    )
     args = parser.parse_args()
     if args.seed:
         seed(args.seed)
         return
 
+    today = biz_today()
+
     if args.reset:
-        store = {"since": date.today().isoformat(), "days": []}
+        store = {"since": today.isoformat(), "days": []}
         print("已清空历史，从今天真实开始累积")
     else:
         store = load()
-    today = date.today()
     marked = 0 if args.reset else backfill(store, today)
     index = (today - date.fromisoformat(store["since"])).days
     previous = next((d for d in store["days"] if d["date"] == today.isoformat()), {})
-    record = collect_today(today, previous)
+
+    # 1) 自探测：永远只写今天这条，延迟拿不到就是 null
+    record = collect_probe(today)
+
+    # 2) Cloudflare 流量：只取已经完整结束的日期，绝不把当天未结算的统计当完整日
+    traffic_days = max(1, args.traffic_days)
+    until = today                      # 不含今天
+    since = today - timedelta(days=traffic_days)
+    if not cf_configured():
+        print("未配置 CF_API_TOKEN / CF_ZONE_ID：本次不采集访问量，页面会如实显示「暂无数据」")
+    else:
+        traffic = fetch_cloudflare_range(since, until)
+        got = apply_traffic(store, traffic)
+        if got:
+            print(f"已补齐 {got} 天的 Cloudflare 流量（{since} → {until - timedelta(days=1)}）")
+        else:
+            print(f"Cloudflare 未返回 {since} → {until - timedelta(days=1)} 的数据")
 
     if previous.get("note"):
         record["note"] = previous["note"]  # 幂等：同一天重跑不重复调用模型
     elif not args.no_ai:
-        note = make_note(record, index + 1)
+        recent = [
+            {k: d[k] for k in ("date", "ok", "latency_ms", "requests") if k in d and d[k] is not None}
+            for d in store["days"][-7:]
+            if not d.get("missing")
+        ]
+        note = make_note(record, index + 1, recent=recent or None)
         if note:
             record["note"] = note
 
     store["days"] = [d for d in store["days"] if d["date"] != today.isoformat()]
     store["days"].append(record)
     store["days"].sort(key=lambda d: d["date"])
-    store["mode"] = "full" if record.get("src") == "cloudflare" else "live"
+    has_traffic = any(d.get("requests") is not None for d in store["days"])
+    store["mode"] = "full" if has_traffic else "live"
     save(store)
 
     status = "可达" if record["ok"] else "未响应"
-    print(f"今日记录已写入：{status}"
-          + (f" / {record['latency_ms']} ms" if record["probed"] else "")
-          + (f" / {record['requests']} 次请求" if "requests" in record else "")
+    print(f"今日记录已写入（{today}）：{status}"
+          + (f" / {record['latency_ms']} ms" if record["probed"] else " / 未测得延迟")
           + (f"；标记 {marked} 天断档" if marked else "")
           + ("；含今日一句" if record.get("note") else ""))
     if args.publish:

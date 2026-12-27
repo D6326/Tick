@@ -29,6 +29,7 @@ try{
   --accent:#0b9a6b; --accent-2:#0891b2; --accent-soft:#34d399; --warm:#d97706;
   --cell:11 154 107;
   --glow:rgba(11,154,107,.2); --dot:rgba(12,26,20,.075);
+  --missing:rgba(12,26,20,.24);
   --shadow:0 1px 2px rgba(12,26,20,.04),0 18px 40px -22px rgba(12,26,20,.16);
   --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
   --serif:Georgia,"Songti SC","STSong","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif;
@@ -41,6 +42,7 @@ html[data-theme="dark"]{
   --accent:#6ee7b7; --accent-2:#22d3ee; --accent-soft:#34d399; --warm:#fbbf24;
   --cell:110 231 183;
   --glow:rgba(110,231,183,.26); --dot:rgba(255,255,255,.07);
+  --missing:rgba(255,255,255,.26);
   --shadow:inset 0 1px 0 rgba(255,255,255,.05),0 24px 48px -28px rgba(0,0,0,.7);
 }
 *{box-sizing:border-box}
@@ -175,13 +177,36 @@ h2{margin:0;font-size:13px;font-weight:600;letter-spacing:.14em;color:var(--text
 .legend .hint{margin-left:auto;letter-spacing:.04em}
 
 /* ── 统计卡片 ─────────────────────────── */
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .stat{padding:18px 20px}
 .stat .k{font-size:12px;color:var(--muted)}
 .stat .v{margin-top:8px;font-size:28px;font-weight:300;letter-spacing:-.02em;line-height:1.15;
   background:linear-gradient(110deg,var(--text) 10%,var(--accent) 95%);
   -webkit-background-clip:text;background-clip:text;color:transparent}
 .stat .v .u{font-size:13px;font-weight:400;letter-spacing:0;margin-left:4px;color:var(--muted);-webkit-text-fill-color:var(--muted)}
+.stat .v.na{font-size:15px;font-weight:400;letter-spacing:0;color:var(--faint);-webkit-text-fill-color:var(--faint);background:none}
+
+/* ── 流量面板：请求量 + 地区 ─────────────── */
+.traffic{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+.traffic-main{display:grid;gap:14px}
+.req-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.req{padding:13px 15px}
+.req .k{font-size:11px;letter-spacing:.06em;color:var(--faint);white-space:nowrap}
+.req .v{margin-top:6px;font-family:var(--mono);font-size:19px;font-weight:400;color:var(--text);font-variant-numeric:tabular-nums;line-height:1.2}
+.req .v.na{font-size:12.5px;color:var(--faint)}
+.chart-card{padding:18px 20px 16px}
+.chart-card svg{display:block;width:100%;height:120px;margin-top:12px;overflow:visible}
+.chart-empty{display:flex;align-items:center;justify-content:center;height:120px;margin-top:12px;font-size:12.5px;color:var(--faint);border:1px dashed var(--missing);border-radius:10px}
+.chart-axis{display:flex;justify-content:space-between;margin-top:8px;font-family:var(--mono);font-size:11px;color:var(--faint)}
+.chart-note{margin:10px 0 0;font-size:11.5px;color:var(--faint);line-height:1.6}
+.regions{padding:18px 20px}
+.region-list{margin:14px 0 0;display:grid;gap:11px}
+.region{display:grid;grid-template-columns:76px minmax(0,1fr) 62px;align-items:center;gap:10px;font-size:12.5px}
+.region .nm{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.region .bar{height:6px;border-radius:999px;background:rgb(var(--cell)/.12);overflow:hidden}
+.region .bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent-soft),var(--accent-2))}
+.region .ct{font-family:var(--mono);font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.region-empty{margin:14px 0 0;font-size:12.5px;line-height:1.7;color:var(--faint)}
 
 /* ── 今日一句 + 观察 ───────────────────── */
 .cols{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:18px;margin-top:18px}
@@ -224,6 +249,8 @@ footer{margin-top:56px;padding-top:22px;border-top:1px solid var(--line);display
   .hero-line{font-size:16px}
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cols{grid-template-columns:1fr}
+  .traffic{grid-template-columns:1fr}
+  .req-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .panel{padding:42px 0}
   .panel-head{flex-direction:column;align-items:flex-start;gap:12px}
   .status span{display:none}
@@ -310,6 +337,37 @@ footer{margin-top:56px;padding-top:22px;border-top:1px solid var(--line);display
   </section>
 
   <section class="panel">
+    <div class="panel-head">
+      <div><h2>访问量与响应</h2><p>请求量来自 Cloudflare，延迟来自每日自探测。两者单位不同，分开画；没测到的日子留空，不连成线。</p></div>
+      <div class="tools">
+        <div class="seg" id="spans">
+          <button type="button" data-s="7">7 天</button>
+          <button type="button" data-s="30" class="on">30 天</button>
+        </div>
+      </div>
+    </div>
+    <div class="traffic">
+      <div class="traffic-main">
+        <div class="req-grid" id="reqGrid"></div>
+        <div class="card chart-card">
+          <div class="card-head"><span id="reqChartLabel">请求量</span><b id="reqChartNow">—</b></div>
+          <svg id="reqChart" viewBox="0 0 300 120" preserveAspectRatio="none" role="img" aria-label="请求量趋势"></svg>
+          <div class="chart-axis"><span id="reqFrom">—</span><span id="reqPeak">—</span><span id="reqTo">—</span></div>
+        </div>
+        <div class="card chart-card">
+          <div class="card-head"><span id="latChartLabel">响应延迟</span><b id="latChartNow">—</b></div>
+          <svg id="latChart" viewBox="0 0 300 120" preserveAspectRatio="none" role="img" aria-label="响应延迟趋势"></svg>
+          <div class="chart-axis"><span id="latFrom">—</span><span id="latPeak">—</span><span id="latTo">—</span></div>
+        </div>
+      </div>
+      <aside class="card regions">
+        <div class="card-head"><span>访问来源地区</span><b id="regionTotal">—</b></div>
+        <div id="regionBox"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="panel">
     <div class="panel-head"><div><h2>这段时间的数字</h2></div></div>
     <div class="stats" id="stats"></div>
     <div class="cols">
@@ -348,27 +406,47 @@ if(!window.SITE_DATA){
 }
 const DATA=window.SITE_DATA;
 const isDemo=(DATA.mode||"live")==="demo";
-let days=DATA.days.slice(), range="all", freshIndex=-1;
+let days=DATA.days.slice(), range="all", span=30, freshIndex=-1;
 const $=s=>document.querySelector(s);
-const REGION={CN:"中国",US:"美国",SG:"新加坡",DE:"德国",JP:"日本",OTHER:"其他"};
+const REGION={CN:"中国",US:"美国",SG:"新加坡",DE:"德国",JP:"日本",HK:"中国香港",MO:"中国澳门",TW:"中国台湾",KR:"韩国",IN:"印度",GB:"英国",FR:"法国",NL:"荷兰",CA:"加拿大",AU:"澳大利亚",BR:"巴西",RU:"俄罗斯",OTHER:"其他"};
 const fmt=n=>Math.round(n).toLocaleString("zh-CN");
 const parse=s=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const add=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return iso(d)};
 const shown=()=>range==="all"?days:days.slice(-Math.min(Number(range),days.length));
+/* 有探测记录的日子（脚本跑过） */
 const real=s=>s.filter(d=>!d.missing);
-const hasReq=d=>typeof d.requests==="number";
+/* 有任何真实数据的日子：探测过，或者有流量（脚本没跑但 Cloudflare 有统计） */
+const withData=s=>s.filter(d=>!d.missing||hasReq(d));
+/* 请求量：只有真的拿到数字才算，0 是真实值，undefined / null 一律当没有 */
+const hasReq=d=>typeof d.requests==="number"&&Number.isFinite(d.requests);
+/* 有效延迟：必须是本次探测测到的数值。
+   probed===false 或 latency_ms 为 null 时一律不算，绝不把「没测到」当成 0 毫秒。
+   老记录没有 probed 字段时退回按数值判断，保持向后兼容。 */
+const hasLat=d=>!d.missing&&d.probed!==false&&typeof d.latency_ms==="number"&&Number.isFinite(d.latency_ms)&&d.latency_ms>0;
 const level=n=>n<=20?.16:n<=60?.32:n<=120?.5:n<=220?.72:.95;
 /* 着色依据：有访问量按访问量，没有就按响应速度；拿不到数据的日子不编造 */
 const levelOf=d=>{
-  if(d.missing)return null;
   if(d.ok===false)return "bad";
   if(hasReq(d))return level(d.requests);
-  const l=Number(d.latency_ms)||0;
+  if(d.missing||!hasLat(d))return null;
+  const l=d.latency_ms;
   return l<=80?.95:l<=150?.72:l<=300?.5:l<=600?.32:.16;
 };
 const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* 地区名：优先用浏览器内置的中文国家名，没有再退回内置表，最后显示原始代码 */
+let regionNames=null;
+try{regionNames=new Intl.DisplayNames(["zh-CN"],{type:"region"})}catch(e){}
+const regionName=code=>{
+  if(code==="OTHER")return "其他";
+  if(REGION[code])return REGION[code];
+  try{const n=regionNames&&regionNames.of(code);if(n)return n}catch(e){}
+  return code;
+};
+const todayISO=()=>iso(new Date());
+const NONE="暂无数据";
 
 /* 数字从 0 滚到目标值；标签页不可见或用户关了动效时直接给最终值，绝不停在 0 */
 function countUp(el,to,render){
@@ -396,12 +474,24 @@ function highlight(kind,text){
 }
 
 function renderHero(){
-  const r=real(days), last=days[days.length-1]||{}, lbl=$("#peakLabel");
+  const r=withData(days), last=days[days.length-1]||{}, lbl=$("#peakLabel");
   $("#domain").textContent=DATA.domain;
   $("#since").textContent=DATA.since;
   countUp($("#dayCount"),r.length,n=>fmt(n));
-  $("#latest").textContent=!last.date?"—":last.date.slice(5)+(last.missing?" · 未记录":hasReq(last)?` · ${fmt(last.requests)} 次`:` · ${last.latency_ms||0} ms`);
-  const st=!last.date?"还没有记录":last.missing?"最近一天未记录":last.ok===false?"最近一次探测未响应":"最近一次探测可达";
+  /* 最近一条：延迟没测到就写「未测得延迟」，不显示 0 ms */
+  let latestTxt="—";
+  if(last.date){
+    if(last.missing&&!hasReq(last))latestTxt=last.date.slice(5)+" · 未记录";
+    else if(hasReq(last))latestTxt=last.date.slice(5)+" · "+fmt(last.requests)+" 次";
+    else if(hasLat(last))latestTxt=last.date.slice(5)+" · "+last.latency_ms+" ms";
+    else if(last.ok===false)latestTxt=last.date.slice(5)+" · 未响应";
+    else latestTxt=last.date.slice(5)+" · 未测得延迟";
+  }
+  $("#latest").textContent=latestTxt;
+  const st=!last.date?"还没有记录"
+    :last.missing&&!hasReq(last)?"最近一天未记录"
+    :last.ok===false?"最近一次探测未响应"
+    :hasLat(last)?"最近一次探测可达":"最近一次探测可达，但没测到延迟";
   const ms=$("#mastStatus"), ls=$("#liveStatus");
   if(ms)ms.textContent=st;
   if(ls)ls.textContent=st;
@@ -411,52 +501,175 @@ function renderHero(){
     if(lbl)lbl.textContent="最高一天";
     $("#peak").textContent=`${top.date.slice(5)} · ${fmt(top.requests)} 次`;
   }else{
-    const slow=r.filter(d=>d.latency_ms>0).reduce((a,b)=>!a||b.latency_ms>a.latency_ms?b:a,null);
+    /* 只在有效探测里找最慢的一天；没测到延迟的日子不参与 */
+    const slow=r.filter(hasLat).reduce((a,b)=>!a||b.latency_ms>a.latency_ms?b:a,null);
     if(lbl)lbl.textContent="最慢一天";
     $("#peak").textContent=slow?`${slow.date.slice(5)} · ${slow.latency_ms} ms`:"—";
   }
 }
+/* 画一条带断点的折线：没有数据的日子不连线，用一条浅虚线标出缺口位置。
+   pts: [{date, v}]，v 为 null 表示那天没有有效数据。 */
+function drawSeries(svg, pts, opt){
+  const w=opt.w||300, h=opt.h||76, pad=5;
+  const valid=pts.filter(p=>p.v!==null);
+  if(valid.length<2){svg.innerHTML="";return null;}
+  const vals=valid.map(p=>p.v);
+  const max=Math.max(...vals), min=Math.min(...vals);
+  const X=i=>pad+i/(pts.length-1||1)*(w-2*pad);
+  const Y=v=>h-pad-((v-min)/(max-min||1))*(h-2*pad-8);
+  const segs=[];let cur=[];
+  pts.forEach((p,i)=>{
+    if(p.v===null){if(cur.length)segs.push(cur);cur=[];}
+    else cur.push([X(i),Y(p.v)]);
+  });
+  if(cur.length)segs.push(cur);
+  const toPath=s=>s.map((q,i)=>(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)).join(" ");
+  const gid="g"+opt.id;
+  const lines=segs.map(toPath).join(" ");
+  /* 只有整段连续时才铺面积渐变；有缺口时只画线，避免把缺口填成一片色 */
+  const area=segs.length===1
+    ?`${toPath(segs[0])} L${segs[0][segs[0].length-1][0].toFixed(1)} ${h} L${segs[0][0][0].toFixed(1)} ${h} Z`
+    :"";
+  /* 缺口标记：每个 null 位置画一条浅虚线 */
+  const gaps=pts.map((p,i)=>p.v===null?i:-1).filter(i=>i>=0)
+    .map(i=>`<line x1="${X(i).toFixed(1)}" y1="${pad}" x2="${X(i).toFixed(1)}" y2="${h-pad}" stroke="var(--missing)" stroke-width="1" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/>`)
+    .join("");
+  const tail=segs[segs.length-1][segs[segs.length-1].length-1];
+  svg.innerHTML=`
+    <defs>
+      <linearGradient id="${gid}s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="var(--accent-soft)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient>
+      <linearGradient id="${gid}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".34"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient>
+    </defs>
+    ${gaps}
+    ${area?`<path d="${area}" fill="url(#${gid}f)"/>`:""}
+    <path d="${lines}" fill="none" stroke="url(#${gid}s)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <circle cx="${tail[0].toFixed(1)}" cy="${tail[1].toFixed(1)}" r="8" fill="var(--accent-2)" opacity=".22"/>
+    <circle cx="${tail[0].toFixed(1)}" cy="${tail[1].toFixed(1)}" r="3.5" fill="var(--accent-2)"/>`;
+  return {max,min,valid:valid.length,gaps:pts.length-valid.length};
+}
+
 function renderSpark(){
   const s=real(days).slice(-30), lbl=$("#sparkLabel");
-  if(s.length<2){
+  /* 优先请求量，全部没有就退回延迟；两者单位不同，绝不混在一条线上 */
+  const useReq=s.length>=2&&s.filter(hasReq).length>=2;
+  const pts=s.map(d=>({date:d.date,v:useReq?(hasReq(d)?d.requests:null):(hasLat(d)?d.latency_ms:null)}));
+  const info=drawSeries($("#spark"),pts,{id:"sp",w:300,h:76});
+  if(!info){
     $("#spark").innerHTML="";
     ["#sparkNow","#sparkFrom","#sparkTo","#sparkPeak"].forEach(id=>$(id).textContent="—");
+    if(lbl)lbl.textContent="最近 30 天";
     return;
   }
-  const useReq=s.every(hasReq);
-  const val=d=>useReq?d.requests:(Number(d.latency_ms)||0);
-  const w=300, h=76, pad=5;
-  const vals=s.map(val), max=Math.max(...vals), min=Math.min(...vals);
-  const X=i=>pad+i/(s.length-1)*(w-2*pad);
-  const Y=v=>h-pad-((v-min)/(max-min||1))*(h-2*pad-8);
-  const line=s.map((d,i)=>(i?"L":"M")+X(i).toFixed(1)+" "+Y(val(d)).toFixed(1)).join(" ");
-  const area=`${line} L${X(s.length-1).toFixed(1)} ${h} L${X(0).toFixed(1)} ${h} Z`;
-  const last=s[s.length-1], lx=X(s.length-1).toFixed(1), ly=Y(val(last)).toFixed(1);
-  $("#spark").innerHTML=`
-    <defs>
-      <linearGradient id="sg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="var(--accent-soft)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient>
-      <linearGradient id="sf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".34"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient>
-    </defs>
-    <path d="${area}" fill="url(#sf)"/>
-    <path d="${line}" fill="none" stroke="url(#sg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-    <circle cx="${lx}" cy="${ly}" r="8" fill="var(--accent-2)" opacity=".22"/>
-    <circle cx="${lx}" cy="${ly}" r="3.5" fill="var(--accent-2)"/>`;
   if(lbl)lbl.textContent=useReq?"最近 30 天请求":"最近 30 天延迟";
-  $("#sparkNow").textContent=useReq?fmt(last.requests)+" 次":(last.latency_ms||0)+" ms";
-  $("#sparkFrom").textContent=s[0].date.slice(5);
-  $("#sparkTo").textContent=last.date.slice(5);
-  $("#sparkPeak").textContent=(useReq?"峰值 ":"最慢 ")+fmt(max);
+  const lastValid=[...pts].reverse().find(p=>p.v!==null);
+  $("#sparkNow").textContent=lastValid?(useReq?fmt(lastValid.v)+" 次":lastValid.v+" ms"):"—";
+  $("#sparkFrom").textContent=pts[0].date.slice(5);
+  $("#sparkTo").textContent=pts[pts.length-1].date.slice(5);
+  $("#sparkPeak").textContent=(useReq?"峰值 ":"最慢 ")+fmt(info.max);
 }
 function renderMeta(){
   const mode=DATA.mode||"live";
   $("#demoTag").style.display=isDemo?"":"none";
   $("#tick").style.display=isDemo?"":"none";
+  const hasTraffic=days.some(hasReq);
   $("#footerNote").textContent=isDemo
     ? "演示数据 · 上线前运行 python collect.py --reset 清掉"
-    : (mode==="full"?"数据来自 Cloudflare Analytics + 每日自探测":"数据来自每日自探测，不需要任何密钥");
+    : (hasTraffic?"数据来自 Cloudflare Analytics + 每日自探测":"只有每日自探测数据 · 配好 Cloudflare 凭证后才会出现访问量");
   const title=DATA.site&&DATA.site.title?DATA.site.title:"一格";
   $("#siteTitle").textContent=title;
   document.title=title+" · "+DATA.domain;
+}
+
+/* ── 访问量与响应 ─────────────────────── */
+const sumReq=(from,to)=>{
+  let sum=0,n=0;
+  days.forEach(d=>{
+    if(d.date>=from&&d.date<=to&&hasReq(d)){sum+=d.requests;n++;}
+  });
+  return n?{sum,days:n}:null;
+};
+function renderTraffic(){
+  const today=todayISO();
+  const reqCard=(k,v,note)=>`<div class="card req"><div class="k">${k}</div><div class="v${v===null?" na":""}">${v===null?(note||NONE):fmt(v)}</div></div>`;
+  const todayRec=days.find(d=>d.date===today);
+  const yesterday=add(today,-1);
+  const yRec=days.find(d=>d.date===yesterday);
+  const last7=sumReq(add(today,-7),add(today,-1));
+  const last30=sumReq(add(today,-30),add(today,-1));
+  const total=sumReq("0000-01-01","9999-12-31");
+  $("#reqGrid").innerHTML=
+    reqCard("今日请求",todayRec&&hasReq(todayRec)?todayRec.requests:null,"统计中")+
+    reqCard("昨日请求",yRec&&hasReq(yRec)?yRec.requests:null)+
+    reqCard("累计请求",total?total.sum:null)+
+    reqCard("近 7 天",last7?last7.sum:null)+
+    reqCard("近 30 天",last30?last30.sum:null);
+
+  /* 趋势图：按自然日取窗口，缺的日子留 null，断点由 drawSeries 标出 */
+  const window=[];
+  for(let i=span-1;i>=0;i--){
+    const date=add(today,-i);
+    const d=days.find(x=>x.date===date);
+    window.push({date,d:d||null});
+  }
+  const reqPts=window.map(w=>({date:w.date,v:w.d&&hasReq(w.d)?w.d.requests:null}));
+  const latPts=window.map(w=>({date:w.date,v:w.d&&hasLat(w.d)?w.d.latency_ms:null}));
+
+  const reqInfo=drawSeries($("#reqChart"),reqPts,{id:"rq",w:300,h:120});
+  $("#reqChartLabel").textContent=`请求量 · 最近 ${span} 天`;
+  $("#reqChart").style.display=reqInfo?"":"none";
+  $("#reqEmpty")?.remove();
+  if(reqInfo){
+    const lastValid=[...reqPts].reverse().find(p=>p.v!==null);
+    $("#reqChartNow").textContent=lastValid?`${lastValid.date.slice(5)} · ${fmt(lastValid.v)} 次`:"—";
+    $("#reqFrom").textContent=reqPts[0].date.slice(5);
+    $("#reqTo").textContent=reqPts[reqPts.length-1].date.slice(5);
+    $("#reqPeak").textContent="峰值 "+fmt(reqInfo.max);
+  }else{
+    ["#reqChartNow","#reqFrom","#reqTo","#reqPeak"].forEach(id=>$(id).textContent="—");
+    $("#reqChart").insertAdjacentHTML("afterend",`<div class="chart-empty" id="reqEmpty">${NONE} · Cloudflare 流量未接入</div>`);
+  }
+
+  const latInfo=drawSeries($("#latChart"),latPts,{id:"lt",w:300,h:120});
+  $("#latChartLabel").textContent=`响应延迟 · 最近 ${span} 天`;
+  $("#latChart").style.display=latInfo?"":"none";
+  $("#latEmpty")?.remove();
+  if(latInfo){
+    const lastValid=[...latPts].reverse().find(p=>p.v!==null);
+    $("#latChartNow").textContent=lastValid?`${lastValid.date.slice(5)} · ${lastValid.v} ms`:"—";
+    $("#latFrom").textContent=latPts[0].date.slice(5);
+    $("#latTo").textContent=latPts[latPts.length-1].date.slice(5);
+    $("#latPeak").textContent="最慢 "+fmt(latInfo.max)+" ms";
+  }else{
+    ["#latChartNow","#latFrom","#latTo","#latPeak"].forEach(id=>$(id).textContent="—");
+    $("#latChart").insertAdjacentHTML("afterend",`<div class="chart-empty" id="latEmpty">${NONE} · 这段时间没有有效探测</div>`);
+  }
+
+  /* 地区分布：只统计窗口内真的有流量的日子 */
+  const agg={};let regionDays=0;
+  window.forEach(w=>{
+    if(!w.d||!hasReq(w.d))return;
+    regionDays++;
+    Object.entries(w.d.sources||{}).forEach(([code,n])=>{agg[code]=(agg[code]||0)+n;});
+  });
+  const rows=Object.entries(agg).sort((a,b)=>b[1]-a[1]);
+  const regionSum=rows.reduce((a,[,n])=>a+n,0);
+  if(!rows.length){
+    $("#regionTotal").textContent="—";
+    $("#regionBox").innerHTML=`<p class="region-empty">${NONE}。<br>Cloudflare Analytics 还没接入，脚本不会编造地区。</p>`;
+  }else{
+    $("#regionTotal").textContent=`${rows.length} 个地区`;
+    const top=rows.slice(0,8);
+    const rest=rows.slice(8).reduce((a,[,n])=>a+n,0);
+    const list=rest?top.concat([["OTHER",rest]]):top;
+    const maxN=list[0][1];
+    $("#regionBox").innerHTML=`<div class="region-list">${list.map(([code,n])=>`
+      <div class="region">
+        <span class="nm">${esc(regionName(code))}</span>
+        <span class="bar"><i style="width:${Math.max(2,Math.round(n/maxN*100))}%"></i></span>
+        <span class="ct">${fmt(n)}</span>
+      </div>`).join("")}</div>
+      <p class="chart-note">最近 ${span} 天里有 ${regionDays} 天有流量数据，合计 ${fmt(regionSum)} 次。</p>`;
+  }
 }
 function renderGrid(){
   const g=$("#grid"), since=parse(DATA.since), offset=(since.getDay()+6)%7, today=iso(new Date());
@@ -488,22 +701,27 @@ function renderGrid(){
   sc.classList.toggle("is-scroll",sc.scrollWidth>sc.clientWidth+1);
 }
 function renderStats(){
-  const s=shown(), r=real(s);
-  const latArr=r.map(d=>Number(d.latency_ms)).filter(n=>Number.isFinite(n)&&n>0).sort((a,b)=>a-b);
+  const s=shown(), r=real(s), all=withData(s);
+  /* 只用有效探测算延迟中位数：没测到的日子既不当 0，也不参与排序 */
+  const latArr=r.filter(hasLat).map(d=>d.latency_ms).sort((a,b)=>a-b);
   const lat=latArr.length?latArr[Math.floor(latArr.length/2)]:null;
+  /* 可达率只在脚本真跑过的日子里算，断档日不算分母 */
   let best=0,cur=0; r.forEach(d=>{cur=d.ok?cur+1:0;if(cur>best)best=cur});
-  const reqs=r.filter(hasReq);
+  const reach=r.length?Math.round(r.filter(d=>d.ok).length/r.length*100):null;
+  const reqs=all.filter(hasReq);
   const regions=new Set(); reqs.forEach(d=>Object.keys(d.sources||{}).forEach(k=>regions.add(k)));
+  const totalReq=reqs.reduce((a,d)=>a+d.requests,0);
+  /* 数据不够的指标直接不显示，不拿 0 充数 */
   const rows=[
-    reqs.length?["累计被请求",reqs.reduce((a,d)=>a+d.requests,0),""]
-               :["已记录天数",r.length,"天"],
+    ["累计记录天数",all.length,"天"],
+    reqs.length?["累计请求量",totalReq,"次"]:null,
     ["响应延迟中位数",lat,"ms"],
-    reqs.length?["访问来源地区",regions.size,""]
-               :["探测可达率",r.length?Math.round(r.filter(d=>d.ok).length/r.length*100):null,"%"],
-    ["最长连续在线",best,"天"]
-  ];
+    reach!==null?["探测可达率",reach,"%"]:null,
+    ["最长连续在线",best,"天"],
+    reqs.length?["访问来源地区",regions.size,"个"]:null,
+  ].filter(Boolean);
   $("#stats").innerHTML=rows.map(([k,n,u])=>
-    `<div class="card stat"><div class="k">${k}</div><div class="v"><span class="n">${n===null?"—":fmt(n)}</span>${n===null||!u?"":`<span class="u">${u}</span>`}</div></div>`
+    `<div class="card stat"><div class="k">${k}</div><div class="v${n===null?" na":""}">${n===null?NONE:`<span class="n">${fmt(n)}</span><span class="u">${u}</span>`}</div></div>`
   ).join("");
   [...document.querySelectorAll("#stats .n")].forEach((el,i)=>{
     const n=rows[i][1]; if(n===null)return;
@@ -511,29 +729,29 @@ function renderStats(){
   });
 }
 function renderNotes(){
-  const s=shown(), r=real(s), miss=s.length-r.length, out=[];
-  if(!r.length){$("#observations").innerHTML="";return;}
-  let best=0,cur=0,start=r[0].date,bestStart=r[0].date;
+  const s=shown(), r=real(s), all=withData(s), miss=s.length-all.length, out=[];
+  if(!all.length){$("#observations").innerHTML="";return;}
+  let best=0,cur=0,start=r[0]?r[0].date:"",bestStart=start;
   r.forEach(d=>{if(d.ok){if(cur===0)start=d.date;cur++;if(cur>best){best=cur;bestStart=start}}else cur=0});
   if(best>0)out.push(`最长连续在线 <b>${best}</b> 天，从 <b>${bestStart}</b> 开始。`);
-  const slow=r.filter(d=>d.latency_ms>0).reduce((a,b)=>!a||b.latency_ms>a.latency_ms?b:a,null);
+  const slow=r.filter(hasLat).reduce((a,b)=>!a||b.latency_ms>a.latency_ms?b:a,null);
   if(slow)out.push(`最慢的一天是 <b>${slow.date}</b>，用了 <b>${slow.latency_ms}</b> 毫秒。`);
-  const reqs=r.filter(hasReq);
+  const reqs=all.filter(hasReq);
   if(reqs.length){
     const quiet=reqs.reduce((a,b)=>b.requests<=a.requests?b:a);
     out.push(`最安静的一天是 <b>${quiet.date}</b>，只有 <b>${quiet.requests}</b> 次请求。`);
-    const f=r.find(d=>Object.keys(d.sources||{}).some(k=>k!=="CN"));
-    if(f){const k=Object.keys(f.sources).find(x=>x!=="CN");out.push(`第一次境外访问出现在 <b>${f.date}</b>，来自${REGION[k]||k}。`);}
+    const f=reqs.find(d=>Object.keys(d.sources||{}).some(k=>k!=="CN"));
+    if(f){const k=Object.keys(f.sources).find(x=>x!=="CN");out.push(`第一次境外访问出现在 <b>${f.date}</b>，来自${esc(regionName(k))}。`);}
   }
   const down=r.filter(d=>d.ok===false);
   if(down.length)out.push(`其中有 <b>${down.length}</b> 天没有响应。`);
   if(miss)out.push(`有 <b>${miss}</b> 天没有记录（脚本没跑或没推上去）。`);
-  out.push(`一共攒下 <b>${r.length}</b> 条记录，每一条都不是手写的。`);
+  out.push(`一共攒下 <b>${all.length}</b> 条记录，每一条都不是手写的。`);
   $("#observations").innerHTML=out.map(t=>`<li><span>${t}</span></li>`).join("");
 }
 function renderNote(){
   const last=days[days.length-1];
-  if(!last||last.missing){
+  if(!last||(last.missing&&!hasReq(last))){
     $("#todayNote").innerHTML='<span class="label">今日一句</span><p class="demo">还没有可写的数据。</p>';
     return;
   }
@@ -546,8 +764,10 @@ function renderNote(){
     example=foreign>0
       ? `${last.date}，${last.requests} 次请求里有 ${foreign} 次来自境外。`
       : `${last.date}，${last.requests} 次请求都来自同一个地方。`;
+  }else if(hasLat(last)){
+    example=`${last.date}，首页在 ${last.latency_ms} 毫秒内响应。`;
   }else{
-    example=`${last.date}，首页在 ${last.latency_ms||0} 毫秒内响应。`;
+    example=`${last.date}，站点可达，但这次没测到延迟。`;
   }
   $("#todayNote").innerHTML=last.note
     ? `<span class="label">今日一句 · ${last.date}</span><p>${esc(last.note)}</p>`
@@ -555,11 +775,16 @@ function renderNote(){
 }
 function renderOut(kind){
   const last=days[days.length-1]||{}, out=$("#out");
+  const dayTitle=d=>d.missing&&!hasReq(d)?`${d.date} · 未记录`
+    :hasReq(d)?`${d.date} · ${d.requests} 次请求`
+    :hasLat(d)?`${d.date} · ${d.latency_ms} ms`
+    :d.ok===false?`${d.date} · 未响应`
+    :`${d.date} · 未测得延迟`;
   let text;
   if(kind==="json"){
     text=JSON.stringify({domain:DATA.domain,generated_at:DATA.updated_at,...last},null,2);
   }else if(kind==="rss"){
-    const items=days.slice(-3).reverse().map(d=>`  <item>\n    <title>${d.date}${d.missing?" · 未记录":hasReq(d)?` · ${d.requests} 次请求`:` · ${d.latency_ms||0} ms`}</title>\n    <link>https://${DATA.domain}/#${d.date}</link>\n    <guid>${d.date}</guid>\n  </item>`).join("\n");
+    const items=days.slice(-3).reverse().map(d=>`  <item>\n    <title>${dayTitle(d)}</title>\n    <link>https://${DATA.domain}/#${d.date}</link>\n    <guid>${d.date}</guid>\n  </item>`).join("\n");
     text=`<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel>\n  <title>${(DATA.site&&DATA.site.title)||"一格"}</title>\n  <link>https://${DATA.domain}</link>\n${items}\n</channel></rss>`;
   }else{
     const online=days.filter(d=>d.ok).length;
@@ -576,7 +801,7 @@ function toast(msg){
   const t=$("#toast"); t.textContent=msg; t.classList.add("show");
   clearTimeout(toast.timer); toast.timer=setTimeout(()=>t.classList.remove("show"),1900);
 }
-function renderAll(){renderHero();renderSpark();renderMeta();renderGrid();renderStats();renderNotes();renderNote();renderOut($("#pills .on").dataset.o)}
+function renderAll(){renderHero();renderSpark();renderMeta();renderGrid();renderTraffic();renderStats();renderNotes();renderNote();renderOut($("#pills .on").dataset.o)}
 
 function setTheme(t){
   document.documentElement.dataset.theme=t;
@@ -592,6 +817,11 @@ $("#ranges").addEventListener("click",e=>{
   const b=e.target.closest("button"); if(!b)return;
   [...$("#ranges").children].forEach(x=>x.classList.remove("on")); b.classList.add("on");
   range=b.dataset.r; renderGrid(); renderStats(); renderNotes();
+});
+$("#spans").addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(!b)return;
+  [...$("#spans").children].forEach(x=>x.classList.remove("on")); b.classList.add("on");
+  span=Number(b.dataset.s); renderTraffic();
 });
 $("#pills").addEventListener("click",e=>{
   const b=e.target.closest("button"); if(!b)return;
@@ -625,11 +855,14 @@ $("#grid").addEventListener("mouseover",e=>{
   const c=e.target.closest(".cell[data-i]"); if(!c)return;
   const d=days[Number(c.dataset.i)]; if(!d)return;
   const lines=[`<span class="t">${d.date}</span>`];
-  if(d.missing)lines.push("未记录");
+  if(d.missing&&!hasReq(d))lines.push("未记录");
   else{
-    lines.push(d.ok===false?"未响应":`${d.latency_ms||0} ms · 可达`);
+    if(d.missing)lines.push("脚本未运行，无探测");
+    else if(d.ok===false)lines.push("未响应");
+    else if(hasLat(d))lines.push(`${d.latency_ms} ms · 可达`);
+    else lines.push("可达 · 未测得延迟");
     if(hasReq(d))lines.push(fmt(d.requests)+" 次请求");
-    if(d.note)lines.push(d.note);
+    if(d.note)lines.push(esc(d.note));
   }
   tip.innerHTML=lines.join("<br>");
   tip.classList.add("show");

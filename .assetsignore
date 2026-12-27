@@ -1,10 +1,18 @@
-# 只把真正要对外的文件发布成静态资源，源码和配置不公开
+# 只把真正要对外的文件发布成静态资产，源码和配置不公开。
+# .env 一定要列在这里：它被 .gitignore 排除，所以从 git 部署时不会带上；
+# 但如果哪天有人在本机直接 wrangler deploy，漏掉这一行就会把密钥当成静态文件发出去。
 .git
 .gitignore
 .gitattributes
 .assetsignore
+.env
 .env.example
 wrangler.jsonc
 collect.py
 ai_note.js
 site.config.json
+__pycache__
+.workbuddy
+.commandcode
+需求文档
+
